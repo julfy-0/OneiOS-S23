@@ -1,6 +1,6 @@
 [submodule "app"]
 	path = app
-	url = https://github.com/akshaynexus/OneOS
+	url = https://github.com/julfy-0/OneOS.git
 	branch = oneios
 
 [submodule "external/ikernel-oneios"]
