@@ -585,7 +585,7 @@ static TABLE: [HostDevice; 23] = [
     // Not set: takeover (hosted only), a backlight cap, scale/width/height, the thermal trips.
     HostDevice {
         name: "redmi-pad-se",
-        label: "Redmi Pad SE 11\" (23073RPBFG, SM6225)",
+        label: "Redmi Pad SE (23073RPBFG, SM6225)",
         models: &["23073RPBFG"],
         devices: &["xun"],
         socs: &["SM6225"],

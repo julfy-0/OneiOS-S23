@@ -233,6 +233,29 @@
     },
     {
       "devices": [
+        "xun"
+      ],
+      "images": [
+        "24B156",
+        "24A446"
+      ],
+      "label": "Redmi Pad SE (23073RPBFG, SM6225)",
+      "models": [
+        "23073RPBFG"
+      ],
+      "name": "redmi-pad-se",
+      "note": "Experimental hosted-only Redmi Pad SE (23073RPBFG, SM6225, Snapdragon 680, 3.8 GB RAM): 2D display, no takeover. Nothing has booted on it; ARMv8.0 without LSE or PAC needs the a64 lowering. A return that fails restarts the tablet into Android.",
+      "platforms": [
+        "bengal"
+      ],
+      "socs": [
+        "SM6225"
+      ],
+      "takeover": false,
+      "tested": false
+    },
+    {
+      "devices": [
         "b6q"
       ],
       "images": [
