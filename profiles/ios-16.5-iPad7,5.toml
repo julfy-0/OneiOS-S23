@@ -1,0 +1,138 @@
+# OneiOS build profile: iPadOS 16.5 (20F66), the iPad 6th generation restore file (iPad7,5 Wi-Fi, J71bAP, T8010).
+# Pins read from ipsw.me and from the IPSW's ZIP directory and BuildManifest identity "Customer Erase Install (IPSW)"
+# of j71bap. NOT yet run on any device: kernel.kc is the iPhone18,2 24A446 collection, and the iPad has not booted.
+# The OS image's plain_sha256 is not pinned yet (not fetched); udif = true is a guess from the iPhone 16.5 profile.
+schema = 1
+
+[os]
+name = "ios-16.5-20F66-iPad7,5"
+version = "16.5"
+build = "20F66"
+device = "iPad7,5"
+board = "j71bap"
+platform = "t8010"
+chip_id = 0x8010
+board_id = 0x18
+arch = "arm64"
+
+[ipsw]
+url = "https://updates.cdn-apple.com/2023SpringFCS/fullrestores/032-85178/78BCB6E3-2808-4BB6-A86C-2EFB9A4826F0/iPad_64bit_TouchID_ASTC_16.5_20F66_Restore.ipsw"
+size = 5725200440
+sha256 = "05dd763898c2e7b1e8cddb29760000abff591927e7ec63011d5a1caa5581d4ad"
+metadata = "https://api.ipsw.me/v4/ipsw/iPad7,5/20F66"
+variant = "Customer Erase Install (IPSW)"
+need_gib = 15
+
+[[member]]
+role = "os"
+component = "OS"
+path = "096-04148-077.dmg"
+size = 4281892124
+crc32 = "6294979c"
+sha384 = "c3cee76ebd61c801344adc79e8154843c1e356a3e521b947aa7bff671444f1de5f6ede0c6fa0684acad49e7ccd8556f4"
+udif = true
+
+[[member]]
+role = "systemos"
+component = "Cryptex1,SystemOS"
+path = "096-04348-078.dmg"
+size = 2678063104
+crc32 = "51dff084"
+sha384 = "e5e5c3c89ed080daa08e50a851e6ad55cd3a53dfad0ff1fe29636c98e28d88a6039b78a31d2cacc10f629bada90742eb"
+
+[[member]]
+role = "app"
+component = "Cryptex1,AppOS"
+path = "096-03536-083.dmg"
+size = 10485760
+crc32 = "27c0c027"
+sha384 = "cd6c42de4466b3746c86004aac419569189ef75408bb083a86b16a4265a7cd7d38e7dc86b0fcb68c9ea932fa52198773"
+
+[[member]]
+role = "trust-static"
+component = "StaticTrustCache"
+path = "Firmware/096-04148-077.dmg.trustcache"
+size = 60239
+crc32 = "093398d9"
+sha384 = "08cc5b281379c4bb2cf28869f21b4958d0c6b3dc7ffb495671549bf821c0577266b29d92203b2a224ec792043880159d"
+
+[[member]]
+role = "trust-system"
+component = "Cryptex1,SystemTrustCache"
+path = "Firmware/096-04348-078.dmg.trustcache"
+size = 1511
+crc32 = "50ddfa20"
+sha384 = "385b4e1ebda75837c2231bf884caf9db3ef07c5b4e521a63653a33f8a1694e780f1840d5f0e651f81feb21d2d6498925"
+
+[[member]]
+role = "trust-app"
+component = "Cryptex1,AppTrustCache"
+path = "Firmware/096-03536-083.dmg.trustcache"
+size = 767
+crc32 = "68952e36"
+sha384 = "5c2c1a84e72178daef360fdda486f4d8260b267160b0827b7f9e8ceef463e350be0d9b31af7e9e167b55adeed661eb81"
+
+[[member]]
+role = "roothash-os"
+component = "SystemVolume"
+path = "Firmware/096-04148-077.dmg.root_hash"
+size = 229
+crc32 = "840622ba"
+sha384 = "7d3f4fa0f5b56fad7c70a19b578d166b22ef6f84178dcebf072ee6e07d27d0524094cc0824d84b6ec2c489e736355782"
+
+[[member]]
+role = "roothash-system"
+component = "Cryptex1,SystemVolume"
+path = "Firmware/096-04348-078.dmg.root_hash"
+size = 229
+crc32 = "f3998cc9"
+sha384 = "9783255cb1e35227f575786f3052ae65c596bdc5854de7b38ff43923ee60d6203bdb38c202786835298226cf9632ada4"
+
+[[member]]
+role = "roothash-app"
+component = "Cryptex1,AppVolume"
+path = "Firmware/096-03536-083.dmg.root_hash"
+size = 229
+crc32 = "7f341f09"
+sha384 = "ef77e35dbd392bf3e5e29ab538a1cb2e3354e816f6b71c8211fe1c78af0abc90d048d1f307a621f4cf7eba203a8419ce"
+
+[[member]]
+role = "buildmanifest"
+path = "BuildManifest.plist"
+size = 1083178
+crc32 = "e4fdc3d2"
+sha256 = "5b176e4386bfeef0155a51801ac5cb02c2ade81c84fd8a53da992c71bfd51e50"
+
+[[member]]
+role = "restore"
+path = "Restore.plist"
+size = 2918
+crc32 = "c6ff4730"
+sha256 = "8be178ce58586d569f56b1627c0627102dd738d156388280eca4de20cd3785bc"
+
+[image]
+format = 1
+id = "ios-16.5-20F66-iPad7-5"
+stage = "/data/local/tmp/oneios/image"
+archive = "OneiOS_iPadOS16.5_20F66_iPad7-5.tar.zst"
+chunk = 1048576
+seed = "data.seed"
+kernel = "kernel.kc"
+
+[image.files]
+os = "os.img"
+systemos = "systemos.img"
+app = "app.img"
+trust-static = "trust/static.trustcache"
+trust-system = "trust/system.trustcache"
+trust-app = "trust/app.trustcache"
+roothash-os = "trust/os.root_hash"
+roothash-system = "trust/system.root_hash"
+roothash-app = "trust/app.root_hash"
+
+[data]
+volume_uuid = "1B7DB2B7-5ECA-4FDA-98AF-55DF8632E355"
+volume_name = "Data"
+store_gib = 16
+source = "private/var"
+epoch = 1684433662
