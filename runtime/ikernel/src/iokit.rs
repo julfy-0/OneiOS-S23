@@ -246,6 +246,28 @@ const kIOReturnNoMemory: i32 = 0xe00002bd_u32 as i32;
 const kIOReturnNoSpace: i32 = 0xe00002db_u32 as i32;
 const kWrappedKeyMagic: u32 = 0x574b4449; // 'IDKW': AppleKeyStore wrapped keys
 
+/// libaks device state (selectors 17 and 35): a DER SET of (UTF8String, INTEGER) pairs. "No passcode":
+/// ss = 6 (as selector 7 answers), sls = 3, the rest 0. All values are below 128: one byte each.
+fn aks_device_state() -> Vec<u8> {
+    let entries: [(&[u8], u8); 10] = [
+        (b"ss", 6), (b"sls", 3), (b"sb", 0), (b"sfa", 0), (b"sgs", 0),
+        (b"sas", 0), (b"sgpe", 0), (b"srcd", 0), (b"sms", 0), (b"bh", 0),
+    ];
+    let mut body = Vec::new();
+    for (key, value) in entries {
+        body.extend_from_slice(&[0x30, (key.len() + 5) as u8, 0x0c, key.len() as u8]);
+        body.extend_from_slice(key);
+        body.extend_from_slice(&[0x02, 1, value]);
+    }
+    let mut out = vec![0x31];
+    if body.len() >= 0x80 {
+        out.push(0x81);
+    }
+    out.push(body.len() as u8);
+    out.extend(body);
+    out
+}
+
 // The built-in panel the framebuffer service reports: CLI --panel override or the root's device (identity.h).
 fn kPanelWidth() -> u32 {
     match g_panel_width.load(Ordering::Relaxed) {
@@ -7086,6 +7108,14 @@ pub fn serve(kind: Kobj, rq: &Request, out: &mut ReplySpec) -> bool {
                 // has been unlocked since boot 4. A phone without a passcode: its keybag is open
                 // from boot on (what waits for "first unlock" goes ahead).
                 oscal[0] = 2 | 4;
+            } else if cls == b"AppleKeyStore" && (selector == 17 || selector == 35) {
+                let der = aks_device_state();
+                if (inband_out as usize) < der.len() {
+                    out.ret = kIOReturnNoSpace;
+                    return true;
+                }
+                inband_out = der.len() as u32;
+                obytes[..der.len()].copy_from_slice(&der);
             } else if cls == b"AppleKeyStore" && selector == 10 && !inband.is_empty() && inband.len() <= 64 {
                 // aks_wrap_key(key, class, handle) -> wrapped key, class. On the phone the keybag's
                 // class keys live in the SEP and wrap with AES; there is no SEP here, and nothing
