@@ -91,23 +91,7 @@ say(const char *fmt, ...)
 	line[n] = '\0';
 	/* Settings' unified log makes the selected private hooks visible to ioslog. */
 	NSLog(@"%s", line);
-	if (in_sb) {    /* debug: show the shim's lines in TouchServer */
-		int d = engine_connect();
-		if (d >= 0) {
-			send(d, "LOG ", 4, 0);
-			send(d, line, (size_t)n, 0);
-			close(d);
-		}
-	}
-	if (in_sb) {    /* debug: show the shim's lines in TouchServer */
-		int d = engine_connect();
-		if (d >= 0) {
-			send(d, "LOG ", 4, 0);
-			send(d, line, (size_t)n, 0);
-			close(d);
-		}
-	}
-	if (in_sb) {    /* debug: show the shim's lines in TouchServer */
+	if (in_sb || in_prefs) {    /* debug: show the shim's lines in TouchServer */
 		int d = engine_connect();
 		if (d >= 0) {
 			send(d, "LOG ", 4, 0);
@@ -490,7 +474,7 @@ start_scan(void)
 		}
 		return;
 	}
-	if (0) {  /* Touch ID: no Settings switch */
+	if ([ui_prefs() boolForKey:@"touchDisabled"]) {  /* Touch ID page switch */
 		static BOOL said;
 		if (!said) {
 			said = YES;
@@ -1814,9 +1798,193 @@ make_enroll_class(Class base)
 
 static BOOL done_bk, done_bkui, done_pabs;
 
+/* ---- Touch ID page: our own UIKit screen; a row in the Settings root list and a button on the passcode pane ---- */
+
+static NSString *
+touch_ask(NSString *request, int seconds)
+{
+	int s = engine_connect();
+	if (s < 0) {
+		return nil;
+	}
+	struct timeval tv = { .tv_sec = seconds };
+	setsockopt(s, SOL_SOCKET, SO_RCVTIMEO, &tv, sizeof(tv));
+	NSString *line = [request stringByAppendingString:@"\n"];
+	send(s, line.UTF8String, strlen(line.UTF8String), 0);
+	NSString *answer = engine_line(s);
+	close(s);
+	return answer;
+}
+
+@interface OITouchIDController : UITableViewController
+@property (nonatomic, copy) NSString *status;
+@property (nonatomic, copy) NSString *result;
+@end
+
+@implementation OITouchIDController
+
+- (instancetype)init
+{
+	self = [super initWithStyle:UITableViewStyleInsetGrouped];
+	self.title = @"Touch ID";
+	return self;
+}
+
+- (void)viewWillAppear:(BOOL)animated
+{
+	[super viewWillAppear:animated];
+	self.status = @"...";
+	dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^{
+		NSString *a = touch_ask(@"STATUS", 5);
+		unsigned long n = 0;
+		BOOL ok = a && sscanf(a.UTF8String, "STATUS %lu", &n) == 1;
+		dispatch_async(dispatch_get_main_queue(), ^{
+			self.status = ok ? [NSString stringWithFormat:@"%lu", n] : @"no server";
+			[self.tableView reloadData];
+		});
+	});
+}
+
+- (NSInteger)numberOfSectionsInTableView:(UITableView *)t { return 2; }
+- (NSInteger)tableView:(UITableView *)t numberOfRowsInSection:(NSInteger)s { return s == 0 ? 1 : 2; }
+
+- (NSString *)tableView:(UITableView *)t titleForFooterInSection:(NSInteger)s
+{
+	return s == 0 ? @"Unlock iPhone with a finger after the passcode was typed once."
+	    : @"Fingers are added and removed in One UI. This is a convenience, not a security feature.";
+}
+
+- (UITableViewCell *)tableView:(UITableView *)t cellForRowAtIndexPath:(NSIndexPath *)ip
+{
+	UITableViewCell *c = [[UITableViewCell alloc] initWithStyle:UITableViewCellStyleValue1 reuseIdentifier:nil];
+	c.selectionStyle = UITableViewCellSelectionStyleNone;
+	if (ip.section == 0) {
+		c.textLabel.text = @"iPhone Unlock";
+		UISwitch *sw = [[UISwitch alloc] init];
+		sw.on = ![ui_prefs() boolForKey:@"touchDisabled"];
+		[sw addTarget:self action:@selector(toggled:) forControlEvents:UIControlEventValueChanged];
+		c.accessoryView = sw;
+	} else if (ip.row == 0) {
+		c.textLabel.text = @"Enrolled Fingers";
+		c.detailTextLabel.text = self.status;
+	} else {
+		c.textLabel.text = @"Test Finger";
+		c.textLabel.textColor = UIColor.systemBlueColor;
+		c.detailTextLabel.text = self.result;
+		c.selectionStyle = UITableViewCellSelectionStyleDefault;
+	}
+	return c;
+}
+
+- (void)toggled:(UISwitch *)sw
+{
+	[ui_prefs() setBool:!sw.on forKey:@"touchDisabled"];
+	[ui_prefs() synchronize];
+}
+
+- (void)tableView:(UITableView *)t didSelectRowAtIndexPath:(NSIndexPath *)ip
+{
+	[t deselectRowAtIndexPath:ip animated:YES];
+	if (ip.section != 1 || ip.row != 1 || [self.result isEqualToString:@"Touch the sensor"]) {
+		return;
+	}
+	self.result = @"Touch the sensor";
+	[t reloadData];
+	dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^{
+		NSString *a = touch_ask(@"SCAN 8000", 12);
+		dispatch_async(dispatch_get_main_queue(), ^{
+			self.result = [a hasPrefix:@"MATCH"] ? @"Match" : [a hasPrefix:@"NOMATCH"] ? @"No match" : a ?: @"no answer";
+			[self.tableView reloadData];
+		});
+	});
+}
+
+@end
+
+static void
+touch_open(id self, SEL _cmd, id sender)
+{
+	[((UIViewController *)self).navigationController pushViewController:[[OITouchIDController alloc] init] animated:YES];
+}
+
+static IMP o_root_appear, o_pearl_appear, o_lockpane_appear;
+
+static void
+add_touch_button(UIViewController *vc)
+{
+	SEL open = sel_registerName("oneios_openTouchID:");
+	class_addMethod([vc class], open, (IMP)touch_open, "v@:@");
+	vc.navigationItem.rightBarButtonItem =
+	    [[UIBarButtonItem alloc] initWithTitle:@"Touch ID" style:UIBarButtonItemStylePlain target:vc action:open];
+}
+
+static void
+my_pearl_appear(id self, SEL _cmd, BOOL a)
+{
+	((void (*)(id, SEL, BOOL))o_pearl_appear)(self, _cmd, a);
+	add_touch_button(self);
+}
+
+static void
+my_lockpane_appear(id self, SEL _cmd, BOOL a)
+{
+	((void (*)(id, SEL, BOOL))o_lockpane_appear)(self, _cmd, a);
+	add_touch_button(self);
+}
+
+static void
+my_root_appear(id self, SEL _cmd, BOOL animated)
+{
+	((void (*)(id, SEL, BOOL))o_root_appear)(self, _cmd, animated);
+	static const void *key = &key;
+	Class S = objc_getClass("PSSpecifier");
+	SEL make = sel_registerName("preferenceSpecifierNamed:target:set:get:detail:cell:edit:");
+	SEL has = sel_registerName("containsSpecifier:"), insert = sel_registerName("insertSpecifier:atIndex:animated:");
+	SEL list = sel_registerName("specifiers"), action = sel_registerName("setButtonAction:");
+	if (![S respondsToSelector:make] || ![self respondsToSelector:has] || ![self respondsToSelector:insert]) {
+		say("touch id: root row: Preferences API not found");
+		return;
+	}
+	id spec = objc_getAssociatedObject(self, key);
+	if (!spec) {
+		SEL open = sel_registerName("oneios_openTouchID:");
+		class_addMethod([self class], open, (IMP)touch_open, "v@:@");
+		spec = ((id (*)(id, SEL, id, id, SEL, SEL, Class, long long, Class))objc_msgSend)(S, make, @"Touch ID", self,
+		    NULL, NULL, Nil, 13 /* PSButtonCell */, Nil);
+		((void (*)(id, SEL, SEL))objc_msgSend)(spec, action, open);
+		objc_setAssociatedObject(self, key, spec, OBJC_ASSOCIATION_RETAIN);
+	}
+	if (!((BOOL (*)(id, SEL, id))objc_msgSend)(self, has, spec)) {
+		NSUInteger n = [((id (*)(id, SEL))objc_msgSend)(self, list) count];
+		((void (*)(id, SEL, id, long long, BOOL))objc_msgSend)(self, insert, spec, (long long)MIN((NSUInteger)2, n), NO);
+		say("touch id: root row added");
+	}
+}
+
+static void
+hook_touch_id(void)
+{
+	static BOOL root, pearl, lockpane;
+	Class r = objc_getClass("PSUIPrefsListController");
+	Class p = objc_getClass("PABSPearlPasscodeController"), l = objc_getClass("PABSPasscodeLockController");
+	if (!root && r) {
+		root = replace(r, "viewDidAppear:", (IMP)my_root_appear, &o_root_appear);
+		say("touch id: root list %s", root ? "hooked" : "not hooked");
+	}
+	if (!pearl && p) {
+		pearl = replace(p, "viewDidAppear:", (IMP)my_pearl_appear, &o_pearl_appear);
+		say("touch id: Face ID pane %s", pearl ? "hooked" : "not hooked");
+	}
+	if (!lockpane && l) {
+		lockpane = replace(l, "viewDidAppear:", (IMP)my_lockpane_appear, &o_lockpane_appear);
+		say("touch id: Passcode pane %s", lockpane ? "hooked" : "not hooked");
+	}
+}
+
 static void
 hook_settings(void)
 {
+	hook_touch_id();
 	Class pearl = objc_getClass("BKDevicePearl"), manager = objc_getClass("BKDeviceManager"), device = objc_getClass("BKDevice");
 	Class op = objc_getClass("BKEnrollPearlOperation");
 	if (!done_bk && pearl && manager && device && op) {
@@ -1905,7 +2073,7 @@ image_added(const struct mach_header *mh, intptr_t slide)
 {
 	if (in_sb) {
 		hook_springboard();
-	} else if (!(done_bk && done_bkui && done_pabs)) {
+	} else {
 		hook_settings();
 	}
 }
