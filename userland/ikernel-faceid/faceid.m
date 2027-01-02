@@ -37,6 +37,7 @@
 #import <mach-o/dyld.h>
 #include <dlfcn.h>
 #include <fcntl.h>
+#include <netinet/in.h>
 #include <notify.h>
 #include <stdarg.h>
 #include <sys/socket.h>
@@ -64,6 +65,12 @@ static BOOL in_sb, in_prefs;
 // Settings reads MobileGestalt's cached answer through its own function pointer.
 // The faceunlockd cache job supplies PearlIDCapability before Settings opens.
 
+static int engine_connect(void);
+
+static int engine_connect(void);
+
+static int engine_connect(void);
+
 static void
 say(const char *fmt, ...)
 {
@@ -84,6 +91,30 @@ say(const char *fmt, ...)
 	line[n] = '\0';
 	/* Settings' unified log makes the selected private hooks visible to ioslog. */
 	NSLog(@"%s", line);
+	if (in_sb) {    /* debug: show the shim's lines in TouchServer */
+		int d = engine_connect();
+		if (d >= 0) {
+			send(d, "LOG ", 4, 0);
+			send(d, line, (size_t)n, 0);
+			close(d);
+		}
+	}
+	if (in_sb) {    /* debug: show the shim's lines in TouchServer */
+		int d = engine_connect();
+		if (d >= 0) {
+			send(d, "LOG ", 4, 0);
+			send(d, line, (size_t)n, 0);
+			close(d);
+		}
+	}
+	if (in_sb) {    /* debug: show the shim's lines in TouchServer */
+		int d = engine_connect();
+		if (d >= 0) {
+			send(d, "LOG ", 4, 0);
+			send(d, line, (size_t)n, 0);
+			close(d);
+		}
+	}
 	int fd = open("/dev/console", O_WRONLY | O_NOCTTY | O_NONBLOCK);
 	if (fd >= 0) {
 		write(fd, line, (size_t)n);
@@ -128,9 +159,10 @@ replace_class(Class cls, const char *name, IMP mine, IMP *orig)
 static int
 engine_connect(void)
 {
-	int s = socket(AF_UNIX, SOCK_STREAM, 0);
-	struct sockaddr_un a = { .sun_family = AF_UNIX };
-	strlcpy(a.sun_path, SOCKET_PATH, sizeof(a.sun_path));
+	/* Touch ID: the engine is TouchServer on the Android side, not faceunlockd */
+	int s = socket(AF_INET, SOCK_STREAM, 0);
+	struct sockaddr_in a = { .sin_len = sizeof(a), .sin_family = AF_INET,
+	    .sin_port = htons(8765), .sin_addr.s_addr = htonl(INADDR_LOOPBACK) };
 	if (s >= 0 && connect(s, (struct sockaddr *)&a, sizeof(a)) == 0) {
 		int on = 1;
 		setsockopt(s, SOL_SOCKET, SO_NOSIGPIPE, &on, sizeof(on));
@@ -307,9 +339,56 @@ island_do(SEL sel, int arg)
 	}
 }
 
+static int pads_up;
+static UIImageView *touch_view;
+
+/* Touch ID icon over the sensor while a scan runs */
+static void
+touch_icon(BOOL show)
+{
+	[touch_view removeFromSuperview];
+	touch_view = nil;
+	if (!show) {
+		return;
+	}
+	UIWindow *w = nil;
+	for (UIViewController *c in find_locks()) {
+		if (c.viewIfLoaded.window) {
+			w = c.viewIfLoaded.window;
+			break;
+		}
+	}
+    if (!w) {    /* Touch ID: the cover sheet window, else the topmost visible one */
+        UIWindow *top = nil;
+        for (UIScene *sc in [UIApplication sharedApplication].connectedScenes) {
+            if (![sc isKindOfClass:UIWindowScene.class]) continue;
+            for (UIWindow *x in ((UIWindowScene *)sc).windows) {
+                if (x.hidden || x.alpha < 0.01) continue;
+                if ([NSStringFromClass(x.class) containsString:@"CoverSheet"]) w = x;
+                if (!top || x.windowLevel > top.windowLevel) top = x;
+            }
+        }
+        if (!w) w = top;
+        say("touch icon: window %s", w ? NSStringFromClass(w.class).UTF8String : "none");
+    }
+	if (!w) {
+		say("touch icon: no lock screen window");
+		return;
+	}
+	UIImageView *v = [[UIImageView alloc] initWithImage:[UIImage systemImageNamed:@"touchid"]];
+	v.frame = CGRectMake(0, 0, 64, 64);
+	v.center = CGPointMake(CGRectGetMidX(w.bounds), w.bounds.size.height * 0.746);
+	v.contentMode = UIViewContentModeScaleAspectFit;
+	v.tintColor = UIColor.whiteColor;
+	v.userInteractionEnabled = NO;
+	[w addSubview:v];
+	touch_view = v;
+}
+
 static void
 lock_scanning(void)
 {
+	touch_icon(pads_up == 0);
 	island_do(sel_registerName("_setAcquiring:"), 1);
 	locks_do(sel_registerName("setCanShowScanningState:"), 1);
 	locks_do(sel_registerName("_updateLockForMatchStarted"), -1);
@@ -343,6 +422,7 @@ static void
 cancel_scan(void)
 {
 	if (scan_fd >= 0) {
+		touch_icon(NO);
 		shutdown(scan_fd, SHUT_RDWR);   /* (closed by the scan's own block) */
 		scan_fd = -1;
 	}
@@ -370,6 +450,7 @@ finished(unsigned number, NSString *answer)
 		return;                 /* an old scan, cancelled meanwhile */
 	}
 	scan_fd = -1;
+	touch_icon(NO);
 	say("scan %u: %s", number, answer.UTF8String ?: "(no answer)");
 	if (![answer hasPrefix:@"MATCH "] || !find_passcode() || !ep_is_locked()) {
 		island_do(sel_registerName("_setAcquiring:"), 0);
@@ -383,7 +464,7 @@ finished(unsigned number, NSString *answer)
 	}
 	pad_since = 0;
 	BOOL pad = pads_up > 0;
-	BOOL done = ep_unlock_by_face(pad);         /* (the one thing done to the lock; refused before the first PIN) */
+	BOOL done = ep_unlock_by_face(YES);         /* (the one thing done to the lock; refused before the first PIN) */
 	if (done) {
 		lock_matched();
 	}
@@ -409,7 +490,7 @@ start_scan(void)
 		}
 		return;
 	}
-	if (![ui_prefs() boolForKey:@"unlockEnabled"]) {
+	if (0) {  /* Touch ID: no Settings switch */
 		static BOOL said;
 		if (!said) {
 			said = YES;
