@@ -1901,6 +1901,111 @@ touch_ask(NSString *request, int seconds)
 
 @end
 
+/* ---- volume slider page ---- */
+
+@interface OIVolumeController : UITableViewController
+@end
+
+@implementation OIVolumeController
+
+- (instancetype)init
+{
+	self = [super initWithStyle:UITableViewStyleInsetGrouped];
+	self.title = @"Качелька громкости";
+	return self;
+}
+
+- (NSInteger)numberOfSectionsInTableView:(UITableView *)t { return 3; }
+- (NSInteger)tableView:(UITableView *)t numberOfRowsInSection:(NSInteger)s { return 1; }
+
+- (NSString *)tableView:(UITableView *)t titleForHeaderInSection:(NSInteger)s
+{
+	return s == 0 ? @"Сторона" : s == 1 ? @"Высота (вправо — выше)" : nil;
+}
+
+- (UITableViewCell *)tableView:(UITableView *)t cellForRowAtIndexPath:(NSIndexPath *)ip
+{
+	UITableViewCell *c = [[UITableViewCell alloc] initWithStyle:UITableViewCellStyleDefault reuseIdentifier:nil];
+	c.selectionStyle = UITableViewCellSelectionStyleNone;
+	CGRect r = CGRectInset(c.contentView.bounds, 16, 6);
+	UIView *control = nil;
+	if (ip.section == 0) {
+		UISegmentedControl *g = [[UISegmentedControl alloc] initWithItems:@[ @"Слева", @"Справа" ]];
+		g.selectedSegmentIndex = [ui_prefs() boolForKey:@"hudLeft"] ? 0 : 1;
+		[g addTarget:self action:@selector(side:) forControlEvents:UIControlEventValueChanged];
+		control = g;
+	} else if (ip.section == 1) {
+		UISlider *l = [[UISlider alloc] init];
+		l.minimumValue = -0.10;
+		l.maximumValue = 0.30;
+		l.value = [ui_prefs() objectForKey:@"hudUp"] ? [ui_prefs() floatForKey:@"hudUp"] : 0.06;
+		[l addTarget:self action:@selector(height:) forControlEvents:UIControlEventValueChanged];
+		control = l;
+	} else {
+		c.textLabel.text = @"Сбросить";
+		c.textLabel.textColor = UIColor.systemBlueColor;
+		c.selectionStyle = UITableViewCellSelectionStyleDefault;
+	}
+	if (control) {
+		control.frame = r;
+		control.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
+		[c.contentView addSubview:control];
+	}
+	return c;
+}
+
+- (void)side:(UISegmentedControl *)g
+{
+	[ui_prefs() setBool:g.selectedSegmentIndex == 0 forKey:@"hudLeft"];
+	[ui_prefs() synchronize];
+}
+
+- (void)height:(UISlider *)l
+{
+	[ui_prefs() setDouble:l.value forKey:@"hudUp"];
+	[ui_prefs() synchronize];
+}
+
+- (void)tableView:(UITableView *)t didSelectRowAtIndexPath:(NSIndexPath *)ip
+{
+	if (ip.section == 2) {
+		[ui_prefs() removeObjectForKey:@"hudUp"];
+		[ui_prefs() removeObjectForKey:@"hudLeft"];
+		[ui_prefs() synchronize];
+		[t reloadData];
+	}
+}
+
+@end
+
+static void
+volume_open(id self, SEL _cmd, id sender)
+{
+	[((UIViewController *)self).navigationController pushViewController:[[OIVolumeController alloc] init] animated:YES];
+}
+
+static void
+volume_row(id self)
+{
+	static const void *key = &key;
+	Class S = objc_getClass("PSSpecifier");
+	SEL has = sel_registerName("containsSpecifier:"), insert = sel_registerName("insertSpecifier:atIndex:animated:");
+	id spec = objc_getAssociatedObject(self, key);
+	if (!spec) {
+		SEL open = sel_registerName("oneios_openVolume:");
+		class_addMethod([self class], open, (IMP)volume_open, "v@:@");
+		spec = ((id (*)(id, SEL, id, id, SEL, SEL, Class, long long, Class))objc_msgSend)(S,
+		    sel_registerName("preferenceSpecifierNamed:target:set:get:detail:cell:edit:"), @"Качелька громкости", self,
+		    NULL, NULL, Nil, 13 /* PSButtonCell */, Nil);
+		((void (*)(id, SEL, SEL))objc_msgSend)(spec, sel_registerName("setButtonAction:"), open);
+		objc_setAssociatedObject(self, key, spec, OBJC_ASSOCIATION_RETAIN);
+	}
+	if (!((BOOL (*)(id, SEL, id))objc_msgSend)(self, has, spec)) {
+		NSUInteger n = [((id (*)(id, SEL))objc_msgSend)(self, sel_registerName("specifiers")) count];
+		((void (*)(id, SEL, id, long long, BOOL))objc_msgSend)(self, insert, spec, (long long)MIN((NSUInteger)3, n), NO);
+	}
+}
+
 static void
 touch_open(id self, SEL _cmd, id sender)
 {
@@ -1959,6 +2064,7 @@ my_root_appear(id self, SEL _cmd, BOOL animated)
 		((void (*)(id, SEL, id, long long, BOOL))objc_msgSend)(self, insert, spec, (long long)MIN((NSUInteger)2, n), NO);
 		say("touch id: root row added");
 	}
+	volume_row(self);
 }
 
 static void
@@ -2087,7 +2193,8 @@ hud_unflip(UIView *v)
 {
 	NSString *name = NSStringFromClass(v.class);
 	if ([v isKindOfClass:UILabel.class] || [v isKindOfClass:UIImageView.class] || [name containsString:@"PackageView"]) {
-		v.transform = v.window && v.window.bounds.size.height > v.window.bounds.size.width
+		v.transform = ![ui_prefs() boolForKey:@"hudLeft"] && v.window
+		    && v.window.bounds.size.height > v.window.bounds.size.width
 		    ? CGAffineTransformMakeScale(-1, 1) : CGAffineTransformIdentity;
 		return;
 	}
@@ -2101,7 +2208,10 @@ hud_mirror(UIViewController *vc)
 {
 	UIView *v = vc.view;
 	BOOL portrait = v.bounds.size.height > v.bounds.size.width;
-	v.transform = portrait ? CGAffineTransformMakeScale(-1, 1) : CGAffineTransformIdentity;
+	BOOL left = [ui_prefs() boolForKey:@"hudLeft"];
+	double up = [ui_prefs() objectForKey:@"hudUp"] ? [ui_prefs() doubleForKey:@"hudUp"] : 0.06;
+	v.transform = portrait ? CGAffineTransformScale(CGAffineTransformMakeTranslation(0, -up * v.bounds.size.height),
+	    left ? 1 : -1, 1) : CGAffineTransformIdentity;
 	hud_unflip(v);
 }
 
@@ -2129,6 +2239,28 @@ my_hud_centery(id self, SEL _cmd)    /* only reported for now */
 		say("hud: volumeButtonsCenterY %.2f, screen height %.0f", y, UIScreen.mainScreen.bounds.size.height);
 	}
 	return y;
+}
+
+static void
+bend_dump(void)    /* temporary: classes that may draw the bend of the screen edge at a button */
+{
+	static const char *const words[] = { "Bezel", "Deform", "ButtonHint", "HardwareButton", "PhysicalButton",
+	    "Bulge", "Squish", "Warp", "EdgeEffect", "Displacement" };
+	unsigned count = 0, lines = 0;
+	Class *all = objc_copyClassList(&count);
+	for (unsigned i = 0; i < count && lines < 120; i++) {
+		const char *n = class_getName(all[i]);
+		for (unsigned w = 0; w < sizeof(words) / sizeof(words[0]); w++) {
+			if (strstr(n, words[w])) {
+				say("bend: %s : %s", n, class_getName(class_getSuperclass(all[i])));
+				lines++;
+				usleep(100000);
+				break;
+			}
+		}
+	}
+	free(all);
+	say("bend: done, %u lines", lines);
 }
 
 static void
@@ -2197,6 +2329,7 @@ oneios_faceid_start(void)
 		hook_springboard();
 		_dyld_register_func_for_add_image(image_added);
 		dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 5 * NSEC_PER_SEC), dispatch_get_main_queue(), ^{ hud_right(); });
+		dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 20 * NSEC_PER_SEC), dispatch_get_global_queue(QOS_CLASS_UTILITY, 0), ^{ bend_dump(); });
 		say("built in (liboneios-faceid 1): passcode functions %s", find_passcode() ? "found" : "not found yet");
 	}
 }
