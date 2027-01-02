@@ -6,6 +6,6 @@ through Android's fingerprint HAL and answers the iOS shim
 
 - Fingers are enrolled in One UI. The passcode is typed once after iOS starts.
 - Unlock by finger was tested with TouchServer started over adb.
-- KernelSU autostart is not yet verified inside iOS.
+- KernelSU autostart works, including inside iOS.
 - Not a security feature: another process can take the port and answer MATCH.
 - faceid.m still sends debug LOG lines to TouchServer.
