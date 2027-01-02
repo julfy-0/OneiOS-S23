@@ -2078,6 +2078,76 @@ image_added(const struct mach_header *mh, intptr_t slide)
 	}
 }
 
+/* ---- volume HUD on the right, where the S23 keys are: the iOS view mirrored, its text and glyph mirrored back ---- */
+
+static IMP o_hud_layout, o_hud_appear, o_hud_centery;
+
+static void
+hud_unflip(UIView *v)
+{
+	NSString *name = NSStringFromClass(v.class);
+	if ([v isKindOfClass:UILabel.class] || [v isKindOfClass:UIImageView.class] || [name containsString:@"PackageView"]) {
+		v.transform = v.window && v.window.bounds.size.height > v.window.bounds.size.width
+		    ? CGAffineTransformMakeScale(-1, 1) : CGAffineTransformIdentity;
+		return;
+	}
+	for (UIView *x in v.subviews) {
+		hud_unflip(x);
+	}
+}
+
+static void
+hud_mirror(UIViewController *vc)
+{
+	UIView *v = vc.view;
+	BOOL portrait = v.bounds.size.height > v.bounds.size.width;
+	v.transform = portrait ? CGAffineTransformMakeScale(-1, 1) : CGAffineTransformIdentity;
+	hud_unflip(v);
+}
+
+static void
+my_hud_layout(id self, SEL _cmd)
+{
+	((void (*)(id, SEL))o_hud_layout)(self, _cmd);
+	hud_mirror(self);
+}
+
+static void
+my_hud_appear(id self, SEL _cmd, BOOL a)
+{
+	((void (*)(id, SEL, BOOL))o_hud_appear)(self, _cmd, a);
+	hud_mirror(self);
+}
+
+static double
+my_hud_centery(id self, SEL _cmd)    /* only reported for now */
+{
+	double y = ((double (*)(id, SEL))o_hud_centery)(self, _cmd);
+	static BOOL said;
+	if (!said) {
+		said = YES;
+		say("hud: volumeButtonsCenterY %.2f, screen height %.0f", y, UIScreen.mainScreen.bounds.size.height);
+	}
+	return y;
+}
+
+static void
+hud_right(void)
+{
+	Class vc = objc_getClass("SBElasticValueViewController"), st = objc_getClass("SBElasticHUDSettings");
+	BOOL a = replace(vc, "viewWillLayoutSubviews", (IMP)my_hud_layout, &o_hud_layout);
+	BOOL b = replace(vc, "viewDidAppear:", (IMP)my_hud_appear, &o_hud_appear);
+	Method m = st ? class_getInstanceMethod(st, sel_registerName("volumeButtonsCenterY")) : NULL;
+	char type[8] = "";
+	if (m) {
+		method_getReturnType(m, type, sizeof(type));
+	}
+	if (type[0] == 'd') {
+		replace(st, "volumeButtonsCenterY", (IMP)my_hud_centery, &o_hud_centery);
+	}
+	say("hud: right side hooks %d %d, centerY type '%s'", a, b, type);
+}
+
 // Called by the passcode shim once the process has entered its main run loop.
 // Inserted libraries can be mapped without their initializers being called by
 // the guest's early dyld path.
@@ -2126,6 +2196,7 @@ oneios_faceid_start(void)
 		});
 		hook_springboard();
 		_dyld_register_func_for_add_image(image_added);
+		dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 5 * NSEC_PER_SEC), dispatch_get_main_queue(), ^{ hud_right(); });
 		say("built in (liboneios-faceid 1): passcode functions %s", find_passcode() ? "found" : "not found yet");
 	}
 }
